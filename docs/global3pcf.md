@@ -77,7 +77,11 @@ footprints or GPUs add with `+` before `binned()`.
 
 Spin-2 values are reported in the **x-projection**: at every vertex the shear
 is projected along the leg that connects the vertex to the centre, the
-centre's shear along leg 2. Compare a theory prediction by converting it to
+centre's shear along leg 2, with the same projection, sign convention and
+`flip_g1`/`flip_g2` as the two-point estimators ($\mathrm{Re}$ of the projected
+shear is $\gamma_{\rm t}$ of `Global2PCF.kg`). Angles, including the opening
+angle, are measured from west towards north (the sense of the shear frame and
+of TreeCorr). Compare a theory prediction by converting it to
 this projection per triangle rather than rotating the data; the full
 definition and the conversion to the centroid projection are on the
 [conventions](conventions.md) page and in the [estimator note](estimator_note.md).

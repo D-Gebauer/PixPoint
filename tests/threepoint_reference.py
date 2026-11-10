@@ -2,7 +2,9 @@
 
 An explicit loop over every pixel triplet with *independent* geometry: the
 position angles come from the local east/north tangent vectors (not from the
-pair finder's formulas), so a convention error in either shows up.
+pair finder's formulas), so a convention error in either shows up.  As in
+``Global3PCF``, the angles are measured from local west towards north (the
+sense of the (west, north) shear frame).
 """
 
 import healpy as hp
@@ -20,10 +22,18 @@ def _frame(nside, pix):
     return p, e, n
 
 
-def position_angle(p, e, n, q):
-    """Angle of ``q`` seen from ``p``, from local east towards north."""
+def position_angle_east(p, e, n, q):
+    """Angle of ``q`` seen from ``p``, from local east towards north (the
+    angle of the two-point estimators)."""
     t = q - (p @ q) * p
     return np.arctan2(t @ n, t @ e)
+
+
+def position_angle(p, e, n, q):
+    """Angle of ``q`` seen from ``p``, from local west towards north (the
+    angle of ``Global3PCF``)."""
+    t = q - (p @ q) * p
+    return np.arctan2(t @ n, -(t @ e))
 
 
 def brute_force(nside, pix, fields, components, binedges, n_max):

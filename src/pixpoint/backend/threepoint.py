@@ -10,14 +10,16 @@ five small integer arrays (the *descriptor*)::
     B(j, o) = A(j, fb[o])^{cb[o]}   if fb[o] >= 0   else 1
 
 where ``x^{1}`` means complex conjugation, ``phi_cj`` is the position angle
-of ``j`` seen from ``c`` (east through north) and ``A(j, f)`` is the weighted
+of ``j`` seen from ``c`` (from west towards north, as ``Global3PCF`` stores
+it) and ``A(j, f)`` is the weighted
 value of field ``f`` at ``j``, projected onto the line to the centre::
 
     spin 0:  A = w_f(j) * v_f(j)
     spin 2:  A = -w_f(j) * (v1_f(j) + i v2_f(j)) * exp(-2i psi_j)
 
-(``psi_j`` = position angle of the centre seen from ``j``; the minus sign
-makes the real part the tangential shear).  With ``fb = -1`` an output is a
+(``psi_j`` = position angle of the centre seen from ``j``; with west -> north
+angles and the shear in the (west, north) frame the real part is the
+tangential shear of the two-point estimators).  With ``fb = -1`` an output is a
 multipole ``G_e(b; c)`` of a field; with ``fb >= 0`` it is a pair product
 used to remove the degenerate ``j = k`` "triangles".
 

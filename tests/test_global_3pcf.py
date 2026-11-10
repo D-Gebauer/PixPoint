@@ -9,6 +9,9 @@ G4  pair files round-trip bitwise and refuse a different estimator.
 G5  opening-angle binning: the Fourier coefficients and the convergence of
     the binned estimate to brute-force angle-binned sums.
 G6  the GPU launch wrapper + numpy twin of gpu_3pcf_multipoles == CPU.
+G7  one shear convention for every estimator: a field that is purely
+    tangential about one pixel in the two-point convention (Global2PCF.kg
+    gamma_t = 1) projects to f~ = 1 at every outer vertex of the 3PCF.
 """
 
 import os
@@ -22,11 +25,16 @@ import healpy as hp
 import numpy as np
 import pytest
 
-from pixpoint import Component, Global3PCF, ThreePointResult
+from pixpoint import Component, Global2PCF, Global3PCF, ThreePointResult
 from pixpoint.backend.threepoint import build_cupy_3pcf_multipoles_kernel
 
 from .cuda_emulation import LAUNCH_LOG, EmulatedCupyModule
-from .threepoint_reference import _frame, brute_force, position_angle
+from .threepoint_reference import (
+    _frame,
+    brute_force,
+    position_angle,
+    position_angle_east,
+)
 
 NSIDE = 16
 N_MAX = 3
@@ -516,3 +524,53 @@ class TestInputs(unittest.TestCase):
                 fp.attrs["format_version"] = 1
             with self.assertRaisesRegex(ValueError, "is not a Global3PCF pair file"):
                 est.load_pairs(path)
+
+
+class TestSameConventionAsTwoPoint(unittest.TestCase):
+    """G7"""
+
+    def test_tangential_field(self):
+        mask, _, _, _ = _setup()
+        pix = np.flatnonzero(mask)
+        npix = mask.size
+        c = int(hp.ang2pix(NSIDE, np.radians(70), np.radians(40)))
+        P, Ee, Nn = _frame(NSIDE, pix)
+        ic = int(np.flatnonzero(pix == c)[0])
+        # gamma_t + i gamma_x = -gamma e^{2i varphi} (varphi from east, at the
+        # pixel, towards the centre) = 1 for gamma = -e^{-2i varphi}
+        vphi = np.array(
+            [position_angle_east(P[j], Ee[j], Nn[j], P[ic]) for j in range(pix.size)]
+        )
+        gam = -np.exp(-2j * vphi)
+        g = np.zeros((1, 2, npix))
+        g[0, 0, pix], g[0, 1, pix] = gam.real, gam.imag
+        w_g = mask[None].astype(float)
+        delta = np.zeros((1, npix))
+        delta[0, c] = 1.0
+        w_k = np.zeros((1, npix))
+        w_k[0, c] = 1.0
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            g2 = Global2PCF(
+                NSIDE,
+                mask=mask,
+                nbins=3,
+                theta_min=240,
+                theta_max=900,
+                device="cpu",
+                map_precision="float64",
+                rotation_precision="float64",
+            )
+        g2.preprocess()
+        gt = np.asarray(g2.kg(delta, g, w_k, w_g, return_device=False).xi)[0]
+        np.testing.assert_allclose(gt, 1.0, rtol=0, atol=1e-12)
+
+        est = _estimator(mask)
+        res = est.kgg(delta, g, w_k, w_g)
+        for comp in res.components:
+            num = np.asarray(res.num[comp.label])
+            norm = np.asarray(res.norm[comp.label])
+            self.assertGreater(np.abs(norm).max(), 0)
+            # every outer shear projects to exactly 1: num == norm for all n
+            self.assertLess(_rel(num, norm), 1e-12, comp.label)

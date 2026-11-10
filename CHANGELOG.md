@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+**Breaking: `Global3PCF` uses the shear convention of the other estimators.**
+It measured its position angles from east towards north and projected the
+shear as $-\gamma e^{-2i\beta}$, i.e. with the opposite handedness to
+`Global2PCF`, `Integrated3PCF` and `OnePoint` ($-\gamma e^{+2i\varphi}$ in the
+east angle): it measured the conjugate (mirror-image) field, with the opening
+angle reversed, so the same `flip_g1` meant different things for the 2- and
+the 3-point functions (matching TreeCorr needed `flip_g1=True` for one and no
+flip, plus a complex conjugation, for the other). Now `Global3PCF` measures
+every angle from west towards north (the sense of the (west, north) shear
+frame): the projected shear is exactly $\gamma_{\rm t} + i\gamma_\times$ of
+the two-point estimators, the opening angle runs in TreeCorr's sense, and
+TreeCorr `LogMultipole` on a catalogue with the same flags gives the same
+multipoles up to its centre projection (index shift), leg labels and the
+sign $(-1)^{n_{\rm shear}}$. No kernel changed: `preprocess` stores
+$\pi - \varphi$ of the pair finder. Pair files are format 2; format-1 files are
+converted when loaded. Multipoles measured with 8.1.0 and earlier are not
+comparable with the new ones (for scalar-only `kkk` they are the complex
+conjugate). New gate G7 (`tests/test_global_3pcf.py`): a field that is purely
+tangential about one pixel in the two-point convention has `Global2PCF.kg`
+$\gamma_{\rm t} = 1$ and projects to exactly 1 at every outer vertex of the
+3PCF.
+
 **Documentation: the shear convention is stated correctly.** No code change;
 every estimator measures what it measured before. `docs/conventions.md` and
 `docs/estimator_note.md` wrote the textbook rotation $-\gamma e^{-2i\varphi}$

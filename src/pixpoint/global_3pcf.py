@@ -6,10 +6,13 @@ Definition
 A triangle is seen from a *centre* vertex ``X1`` with two legs: ``X2`` at
 separation ``theta_2`` (radial bin ``b2``) and position angle ``phi_2``,
 ``X3`` at ``theta_3`` (bin ``b3``) and ``phi_3``, all position angles measured
-at ``X1`` from local east towards north.  ``phi = phi_3 - phi_2`` is the
-opening angle.  For fields ``f1, f2, f3`` (tomographic bins of spin-0 or
-spin-2 fields) and a choice of complex conjugations, the estimator's
-multipoles are
+at ``X1`` from local *west* towards north, i.e. in the sense of the shear
+frame (PixPoint takes the shear components in the local (west, north) frame,
+see the conventions page).  ``phi = phi_3 - phi_2`` is the opening angle.  The
+two-point estimators store the east-to-north angle ``varphi = pi - phi``
+instead; both describe the same projection (below).  For fields
+``f1, f2, f3`` (tomographic bins of spin-0 or spin-2 fields) and a choice
+of complex conjugations, the estimator's multipoles are
 
     Gamma_n = sum_{X1} sum_{X2 in b2, X3 in b3, X2 != X3}
               w1 w2 w3  [f1~]^{c1} [f2~]^{c2} [f3~]^{c3}  exp(-i n phi),
@@ -19,8 +22,15 @@ multipoles are
 with the "x-projection" of every spin-2 value: ``f~ = -f exp(-2i beta)``, the
 centre projected along its first leg (``beta = phi_2``) and each outer vertex
 along its own leg to the centre (``beta = psi``, the direction of the centre
-seen from that vertex; the minus sign makes ``Re f~`` the tangential shear).
-Spin-0 values enter as they are.
+seen from that vertex).  In the east-to-north angle ``pi - beta`` this is
+``-f exp(+2i (pi - beta))``, the projection of the two-point estimators, so
+``Re f~`` and ``Im f~`` are the tangential and cross shear exactly as
+``Global2PCF.kg`` and ``Integrated3PCF`` define them, and the same
+``flip_g1``/``flip_g2`` serve every estimator.  Spin-0 values enter as they are.
+
+Up to 8.1.0 the angles were measured from east, which projected the shear
+with the opposite handedness (the conjugate field) and reversed the opening
+angle; pair files of that format (version 1) are converted on loading.
 
 For a finite set of triangles the multipoles are *exact* for every ``n``
 (no truncation error in ``Gamma_n`` itself).  An estimate in opening-angle
@@ -88,7 +98,16 @@ from .utils import live_object_serial, pixel2RaDec
 FORMAT_KIND = "pixpoint.Global3PCF"
 # the name the files carried before the 8.0.0 rename; still read
 _OLD_FORMAT_KINDS = ("CosmoFuse.Global3PCF",)
-FORMAT_VERSION = 1
+# 2: stored angles are west -> north; version-1 files (east -> north)
+# are converted on loading
+FORMAT_VERSION = 2
+
+
+def _east_to_west(phi: np.ndarray) -> np.ndarray:
+    """Position angles from east towards north -> from west towards north (the
+    sense of the shear frame; ``Global3PCF`` stores these)."""
+    return np.pi - np.asarray(phi, dtype=np.float64)
+
 
 _FLOATS = {"float32": np.float32, "float64": np.float64}
 
@@ -339,8 +358,10 @@ class Global3PCF:
                 fastmath=self.fastmath,
             )
             nbr_parts.append(rows_sorted[sel][nbr_pos])
-            pc_parts.append(pc.astype(self.rotation_dtype))
-            pn_parts.append(pn.astype(self.rotation_dtype))
+            # the pair finder returns east -> north angles (as for the 2-point
+            # estimators); the 3PCF definition uses west -> north
+            pc_parts.append(_east_to_west(pc).astype(self.rotation_dtype))
+            pn_parts.append(_east_to_west(pn).astype(self.rotation_dtype))
             cnt_parts.append(counts.reshape(-1))
         counts_all = np.concatenate(cnt_parts) if cnt_parts else np.zeros(0, np.int64)
         self.centre_rows = rows_sorted.astype(np.int64)
@@ -473,8 +494,11 @@ class Global3PCF:
             self.centre_rows = fp["centre_rows"][:].astype(np.int64)
             self.pair_offsets = fp["pair_offsets"][:].astype(np.int64)
             self.nbr_rows = fp["nbr_rows"][:].astype(np.int32)
-            self.phi_c = fp["phi_c"][:].astype(self.rotation_dtype)
-            self.phi_n = fp["phi_n"][:].astype(self.rotation_dtype)
+            phi_c, phi_n = fp["phi_c"][:], fp["phi_n"][:]
+            if int(fp.attrs["format_version"]) < 2:  # east -> north angles
+                phi_c, phi_n = _east_to_west(phi_c), _east_to_west(phi_n)
+            self.phi_c = phi_c.astype(self.rotation_dtype)
+            self.phi_n = phi_n.astype(self.rotation_dtype)
         self._dev = None
         self._norm_cache.clear()
         self._distribute()

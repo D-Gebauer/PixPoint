@@ -92,15 +92,31 @@ Integrated3PCF.kg_combinations(2, 4)                 # (lens, source) rows for 2
 **x-projection**: a triangle is seen from its *centre* vertex, legs 2 and 3
 run from the centre to the outer vertices, and the shear at every vertex is
 projected along the leg that connects it to the centre (the centre's shear
-along leg 2),
+along leg 2), with the projection of the two-point estimators:
 
 $$
-\tilde\gamma = -\gamma\, e^{-2i\beta}, \qquad \mathrm{Re}\,\tilde\gamma = \gamma_{\rm t}
-\text{ about the centre}.
+\tilde\gamma = -\gamma\, e^{-2i\beta} = -\gamma\, e^{+2i\varphi},
+\qquad \tilde\gamma = \gamma_{\rm t} + i\gamma_\times \text{ about the centre},
 $$
 
-The opening angle is $\phi = \phi_3 - \phi_2$, the position angles of the two
-legs as seen from the centre, and the multipoles are in $e^{in\phi}$. The four
+where $\varphi$ is the position angle from local east towards north (as
+above) and $\beta = \pi - \varphi$ the same direction measured from local
+**west** towards north. `Global3PCF` measures all its angles from west, in
+the sense of the (west, north) shear frame, so the opening angle
+$\phi = \phi_3 - \phi_2$ (the position angles of the two legs as seen from the
+centre, from west towards north) runs in the same sense as TreeCorr's, and
+the multipoles are in $e^{in\phi}$. The same `flip_g1`/`flip_g2` as for the
+two-point estimators apply: TreeCorr's `LogMultipole` run on a catalogue with
+the same flags gives the same multipoles, up to its centre projection (a shift
+of the multipole index by one), the labels of the legs and the sign
+$(-1)^{\text{number of shear vertices}}$ (TreeCorr projects without the minus
+sign of $\gamma_{\rm t}$).
+
+Up to 8.1.0 `Global3PCF` measured its angles from east, which projected the
+conjugate (mirror-image) shear field and reversed the opening angle: its
+results matched TreeCorr only *without* `flip_g1` and conjugated. Results of
+8.1.0 and earlier are not comparable with later ones; pair files are
+converted when loaded. The four
 shear components $\Gamma_0 \ldots \Gamma_3$ are labelled by which vertices are
 conjugated: $\Gamma_0 = \langle \tilde\gamma\tilde\gamma\tilde\gamma\rangle$,
 $\Gamma_1 = \langle \tilde\gamma^*\tilde\gamma\tilde\gamma\rangle$ (centre

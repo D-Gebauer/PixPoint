@@ -22,7 +22,7 @@ solid angle of the patch,
 
 $$ M_{\mathrm{ap},c} = A_c \frac{\sum_{p \in D_c} w_p\, \gamma_{\mathrm t}(p; \hat n_c)\, Q(\theta_{cp})}{\sum_{p \in D_c} w_p}, \qquad M_{\mathrm{g},c} = A_c \frac{\sum_{p \in D_c} w_p\, \delta_p\, Q(\theta_{cp})}{\sum_{p \in D_c} w_p}, $$
 
-where $\gamma_{\rm t}(p;\hat n_c) = -\gamma_1 \cos 2\phi_{cp} - \gamma_2 \sin 2\phi_{cp}$
+where $\gamma_{\rm t}(p;\hat n_c) = -\gamma_1 \cos 2\phi_{cp} + \gamma_2 \sin 2\phi_{cp}$
 is the tangential shear about the patch centre and $D_c$ is the filter disc.
 
 **Annulus 2-point functions.** For an angular bin $b$ with edges
@@ -31,10 +31,12 @@ both lie in patch $c$ and whose separation falls in bin $b$:
 
 $$ \xi_{+,c}^{(b)} = \frac{\sum_{(p,q)} w_p w_q\, \tilde\gamma_p \tilde\gamma_q^*}{\sum_{(p,q)} w_p w_q}, \qquad \xi_{-,c}^{(b)} = \frac{\sum_{(p,q)} w_p w_q\, \tilde\gamma_p \tilde\gamma_q}{\sum_{(p,q)} w_p w_q}, \qquad \xi_{\mathrm g,c}^{(b)} = \frac{\sum_{(p,q)} w_p w_q\, \delta_p \delta_q}{\sum_{(p,q)} w_p w_q}, $$
 
-where $\tilde\gamma_p = \gamma_p e^{-2i\varphi_p}$ is the complex shear rotated
+where $\tilde\gamma_p = -\gamma_p e^{+2i\varphi_p}$ is the complex shear rotated
 into the frame of the pair separation ($\varphi_p$ is the position angle of $q$
-as seen from $p$, and $\varphi_q$ that of $p$ as seen from $q$; the two
-rotation factors are the per-pair geometry stored in the pair file), and
+as seen from $p$, from local east towards north, and $\varphi_q$ that of $p$ as
+seen from $q$; the shear is in the (west, north) frame, see
+[Conventions](conventions.md); the two rotation factors are the per-pair
+geometry stored in the pair file), and
 
 $$ \xi_{\mathrm t,c}^{(b)} = \frac{\sum_{(p,q)} w_p w_q\, \delta_p\, \gamma_{\mathrm t}(q; p)}{\sum_{(p,q)} w_p w_q} $$
 
@@ -135,11 +137,11 @@ with $\tilde\gamma_p$ the child shear parallel-transported into the cell frame
 (exact geometry, from the binary mask like the centroids). With $d$ the pair
 separation, $\hat p$, $\hat q$ the unit vectors perpendicular and parallel to
 the connecting geodesic at each end (the $J$ end transported along it),
-$D_p = \hat p \cdot D$, $Q_{pp} = \hat p^{\mathsf T} Q \hat p$ and so on, and
-$S$ the sign of the rotation convention ($S = -1$ for PixPoint's
-$e^{+2i\phi}$), the $\xi_-$ pair term is $\mathrm{Re}\,[F\, e^{-2iS(\phi_I + \phi_J)}]$ with
+$D_p = \hat p \cdot D$, $Q_{pp} = \hat p^{\mathsf T} Q \hat p$ and so on, the
+$\xi_-$ pair term is $\mathrm{Re}\,[F\, e^{2i(\phi_I + \phi_J)}]$ (PixPoint's
+$e^{+2i\phi}$ rotation; `MOMENT_SIGN = -1` in `pixpoint.moments`) with
 
-$$ F = M_I M_J - \frac{4iS}{d}\,(M_I D_{p,J} - D_{p,I} M_J) - \frac{8}{d^2}\,(M_I Q_{pp,J} - 2 D_{p,I} D_{p,J} + Q_{pp,I} M_J) + \frac{4iS}{d^2}\,(M_I Q_{qp,J} - D_{q,J} D_{p,I} - D_{q,I} D_{p,J} + Q_{qp,I} M_J). $$
+$$ F = M_I M_J + \frac{4i}{d}\,(M_I D_{p,J} - D_{p,I} M_J) - \frac{8}{d^2}\,(M_I Q_{pp,J} - 2 D_{p,I} D_{p,J} + Q_{pp,I} M_J) - \frac{4i}{d^2}\,(M_I Q_{qp,J} - D_{q,J} D_{p,I} - D_{q,I} D_{p,J} + Q_{qp,I} M_J). $$
 
 $\gamma_{\rm t}$ has the same expansion with $4 \to 2$ and the lens cell's real
 moments of $w\delta$; $\xi_+$ uses the transported $M$ only (its phase cancels);

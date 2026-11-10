@@ -13,27 +13,43 @@
 
 ## Shear sign and the position angle
 
+PixPoint expects the shear components in the local **(west, north)** frame,
+the sky as seen from the ground (north up, east to the left): $\gamma_1 > 0$
+is an elongation along east–west, $\gamma_2 > 0$ one along the NW–SE
+diagonal. This is TreeCorr's convention on the sphere; PixPoint agrees with
+TreeCorr's `GGCorrelation` and `KGCorrelation` on a catalogue of the pixel
+centres, given the same `flip_g1`/`flip_g2`, to rounding.
+
 Shear is projected onto the separation vector of a pair with the position
 angle $\varphi$ measured at the pixel where the shear is defined, from the
-local east direction towards north. The tangential and cross components are
+local **east** direction towards north (the angle PixPoint stores). The
+tangential and cross components are
 
 $$
-\gamma_{\rm t} = -\gamma_1 \cos 2\varphi - \gamma_2 \sin 2\varphi,
+\gamma_{\rm t} = -\gamma_1 \cos 2\varphi + \gamma_2 \sin 2\varphi,
 \qquad
-\gamma_\times = \gamma_1 \sin 2\varphi - \gamma_2 \cos 2\varphi,
+\gamma_\times = -\gamma_1 \sin 2\varphi - \gamma_2 \cos 2\varphi,
 $$
 
 so that a positive $\gamma_{\rm t}$ means tangential alignment about the other
 pixel (a mass concentration produces positive $\gamma_{\rm t}$). In complex
-notation $\gamma_{\rm t} + i\gamma_\times = -\gamma\, e^{-2i\varphi}$ with
-$\gamma = \gamma_1 + i\gamma_2$. This is TreeCorr's convention on the sphere;
-PixPoint agrees with TreeCorr's `GGCorrelation` and `KGCorrelation` on a
-catalogue of the pixel centres to rounding.
+notation $\gamma_{\rm t} + i\gamma_\times = -\gamma\, e^{+2i\varphi}$ with
+$\gamma = \gamma_1 + i\gamma_2$: the rotation is $e^{+2i\varphi}$ because the
+shear frame (west, north) and the angle (from east) have opposite handedness.
+With the angle measured from west instead, $\varphi_{\rm W} = \pi - \varphi$,
+it is the familiar $-\gamma\, e^{-2i\varphi_{\rm W}}$.
 
-Maps made with other conventions differ by the sign of one component, and
-which one depends on how the map was made: healpy's polarisation convention
-(its $\hat\theta$ axis points south) differs from the IAU convention (north
-through east) by the sign of the second component, while a map binned from a
+Maps made in other frames differ by the sign of one or both components:
+
+| map convention | frame of $(\gamma_1, \gamma_2)$ | flags |
+|---|---|---|
+| healpy / HEALPix spin-2 (e.g. Kaiser–Squires with `hp.alm2map_spin`) | $\hat\theta$ (south), $\hat\phi$ (east) | `flip_g1=True` |
+| IAU (position angles north through east) | north, east | `flip_g1=True, flip_g2=True` |
+| TreeCorr / (west, north) | west, north | none |
+
+healpy differs from the IAU convention by the sign of the second component;
+flipping both components only flips the sign of $\gamma_{\rm t}$ and
+$\gamma_\times$ (and of `M_ap`, `M_x`), not $\xi_\pm$. A map binned from a
 catalogue inherits whatever the catalogue's $e_1$, $e_2$ were defined with.
 `flip_g1=True` / `flip_g2=True` on every shear method multiply that component
 by −1 before measuring, at no cost, so you never have to rewrite a map.
@@ -44,6 +60,12 @@ simulation (`Global2PCF.kg`), where $\gamma_{\rm t}$ must be positive on all
 scales, and measure $\xi_\pm$ on an E-mode-only simulation, where a flipped
 component turns $\xi_-$ into something that no longer follows the E-mode
 prediction while $\xi_+$ is unaffected. Both checks take one call each.
+
+For example, for a Gaussian convergence map turned into shear with
+`hp.alm2map_spin`, `kg(kappa, shear, ..., flip_g1=True)` is positive on all
+scales, `flip_g2=True` gives exactly its negative, and no flip (or both) gives
+a $\gamma_{\rm t}$ an order of magnitude smaller that changes sign between
+bins.
 
 ## Which bin is which
 

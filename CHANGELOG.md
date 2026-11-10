@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+**Documentation: the shear convention is stated correctly.** No code change;
+every estimator measures what it measured before. `docs/conventions.md` and
+`docs/estimator_note.md` wrote the textbook rotation $-\gamma e^{-2i\varphi}$
+together with a position angle measured from east towards north, which is not
+what PixPoint (or TreeCorr) computes. They now say that the shear components
+are expected in the local (west, north) frame, that with the east-to-north
+angle the rotation is $\gamma_{\rm t} + i\gamma_\times = -\gamma e^{+2i\varphi}$,
+and which flags each map convention needs: healpy spin-2 maps (e.g.
+Kaiser–Squires with `hp.alm2map_spin`) `flip_g1=True`, IAU maps both flips,
+TreeCorr-frame maps none. The moment expansion in the estimator note is
+written out for PixPoint's sign instead of with a sign symbol.
+
 ## 8.1.0 (2026-11-04)
 
 **`Global2PCF` sizes its tiles for packed pairs before searching.** Packed

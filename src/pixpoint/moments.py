@@ -346,7 +346,7 @@ def aperture_shear_terms(
     over the children with the moments of ``w gamma~`` (``M, Dp, Dq, Qpp,
     Qqp, Qqq``):
 
-        N = -Re{ e^{2i psi} [ Q F_pt + Q' (Dq + 2iS/d Qqp) + Q'' Qqq / 2
+        N = -Re{ e^{2i psi} [ Q F_pt + Q' (Dq - 2iS/d Qqp) + Q'' Qqq / 2
                               + (Q' / d) Qpp / 2 ] },
         F_pt = M - 2iS/d Dp - 2/d^2 Qpp + 2iS/d^2 Qqp   (the lens a point).
 

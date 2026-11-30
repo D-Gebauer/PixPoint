@@ -280,7 +280,7 @@ __global__ void gpu_aperture_density_tomo_fused(
  * bearing phi is pi - psi, e^{-2i phi} = e^{2i psi}), d = theta_c and the
  * transported unit vectors p = (sin psi, -cos psi), q = (-cos psi, -sin psi):
  *
- *   sum_p w gamma_t Q(theta_p) = -Re{ e^{2i psi} [ Q F_pt + Q' (Dq + 2iS/d Qqp)
+ *   sum_p w gamma_t Q(theta_p) = -Re{ e^{2i psi} [ Q F_pt + Q' (Dq - 2iS/d Qqp)
  *                                 + Q'' Qqq / 2 + (Q'/d) Qpp / 2 ] },
  *   F_pt = M - 2iS/d Dp - 2/d^2 Qpp + 2iS/d^2 Qqp,   S = -1,
  *   sum_p w f U(theta_p)        = U M + U' Dq + U'' Qqq / 2 + (U'/d) Qpp / 2.

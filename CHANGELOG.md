@@ -1,6 +1,33 @@
 # Changelog
 
-## Unreleased
+## 8.2.0 (2026-12-03)
+
+**Fix: `Integrated3PCF` puts every patch centre on a pixel centre.** The
+aperture filter $Q$ and the tangential angles of $M_{\rm a}$ are evaluated
+about the centre of the pixel that contains the patch centre (`hp.ang2pix`),
+but the aperture and pair discs were drawn around the patch centre itself.
+For a centre that is not a pixel centre the filter sat off the disc centre by
+up to half a pixel diagonal. This includes the usual case of centres on a
+coarser HEALPix grid (`select_patch_centers`, `from_mask`): those are vertices
+of four `nside` pixels, where `ang2pix` breaks the tie in a direction that
+does not follow the symmetries of the grid, so a map rotated by 90° about the
+pole (a symmetry of the HEALPix grid) did not give the measurement at the
+rotated centres. The constructor now moves each centre to the centre of its
+`nside` pixel (new `pixpoint.utils.snap_to_pixel_centres`); `phi_center` and
+`theta_center` hold the moved centres, so filter and discs are concentric.
+Results at centres that were not pixel centres change. Pair files written
+before keep the centres stored in them when loaded: rebuild them to get the
+fix. With `aperture_nside` the coarse aperture disc (and the patch-mean top
+hat) is now drawn about the centre of the coarse pixel that contains the
+centre, where its filter was already evaluated, so the coarse level is
+concentric as well and stays equal to the aperture statistics of the degraded
+map. `OnePoint` builds its apertures with the same code: its centres (pixel
+centres of `centre_nside`, vertices at `nside`) move to `nside` pixel centres
+too, and its values change accordingly; its coverage cut is still computed
+about the grid centre. New tests `tests/test_centre_snapping.py`; the seed of
+the sampled pairs in the `cell_moments` expansion gate changed (the old sample
+missed the factor-2 margin with the moved centres; one in three samples
+misses it with or without them).
 
 **Breaking: `Global3PCF` uses the shear convention of the other estimators.**
 It measured its position angles from east towards north and projected the

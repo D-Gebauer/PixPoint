@@ -12,7 +12,8 @@ pages and in `tests/threepoint_reference.py`). Companion measurements:
 Notation: pixels of a HEALPix map at resolution $N_{\rm side}$ are indexed by
 $p$, with weights $w_p$ (e.g. the summed shear weight or galaxy count of the
 pixel) and a binary footprint mask. Patches are discs of radius $R$ centred on
-$\hat{n}_c$, $c = 1 \dots N_{\rm patch}$.
+$\hat{n}_c$, $c = 1 \dots N_{\rm patch}$, each the centre of a pixel (a requested
+centre is moved to the centre of the pixel that contains it).
 
 ## 1. Patch-level quantities
 

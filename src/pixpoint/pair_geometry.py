@@ -170,10 +170,16 @@ class PairGeometry:
                 disc = hp.query_disc(owner.nside, vec=vec, radius=radius)
                 discs.append(disc[owner.map_mask[disc]])
                 continue
-            # coarse aperture level: observed cells -> virtual ids npix + cell
+            # coarse aperture level: observed cells -> virtual ids npix + cell,
+            # the disc about the centre of the coarse pixel of the patch centre
             assert owner.aperture_nside is not None
             cell_pix = ap_cells[0]
-            disc = hp.query_disc(int(owner.aperture_nside), vec=vec, radius=radius)
+            nside_ap = int(owner.aperture_nside)
+            vec = hp.pix2vec(
+                nside_ap,
+                hp.ang2pix(nside_ap, owner.theta_center[i], owner.phi_center[i]),
+            )
+            disc = hp.query_disc(nside_ap, vec=vec, radius=radius)
             pos = np.minimum(np.searchsorted(cell_pix, disc), max(cell_pix.size - 1, 0))
             observed = (
                 cell_pix[pos] == disc if cell_pix.size else np.zeros(disc.size, bool)
@@ -768,6 +774,10 @@ class PairGeometry:
         assert owner.aperture_nside is not None  # coarse aperture only
         nside_ap = int(owner.aperture_nside)
         pix_center = hp.ang2pix(nside_ap, owner.theta_center[i], owner.phi_center[i])
+        # the disc about the centre of the coarse pixel, where the filter is
+        # evaluated (the patch centre is a fine pixel centre, which is not a
+        # coarse one)
+        vec = np.asarray(hp.pix2vec(nside_ap, pix_center), dtype=np.float64)
         disc = hp.query_disc(
             nside_ap, vec=vec, radius=np.radians(owner.radius_filter / 60)
         )

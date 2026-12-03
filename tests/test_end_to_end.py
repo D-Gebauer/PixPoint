@@ -52,6 +52,10 @@ class TestEndToEnd(unittest.TestCase):
             rotation_precision="float64",
             map_precision="float64",
         )
+        # the constructor moves the centres to pixel centres: the references
+        # below are computed about the same centres
+        self.theta_center = self.corr.theta_center
+        self.phi_center = self.corr.phi_center
 
         self.shear_maps = np.zeros((2, 2, hp.nside2npix(self.nside)))
         self.shear_maps[:, :, self.map_inds] = np.load(shear_path)

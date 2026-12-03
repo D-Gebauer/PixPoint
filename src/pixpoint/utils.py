@@ -39,6 +39,37 @@ def pixel2RaDec(
     return ra, dec
 
 
+def snap_to_pixel_centres(
+    nside: int, theta: Any, phi: Any
+) -> Tuple[np.ndarray, np.ndarray, int]:
+    """Move patch centres to the centre of the ``nside`` pixel that contains them.
+
+    The aperture filter and the tangential angles of the aperture statistics
+    are evaluated about the centre of the pixel that contains the patch
+    centre (``hp.ang2pix``), while the aperture and pair discs are drawn
+    around the patch centre itself.  On a pixel centre the two coincide.
+    Elsewhere the filter sits off the disc centre by up to half a pixel
+    diagonal; the centres of a coarser HEALPix grid are vertices of four
+    ``nside`` pixels, where ``ang2pix`` breaks a tie in a direction that does
+    not respect the symmetries of the grid.
+
+    Returns:
+        ``(theta, phi, n_moved)``: the snapped colatitudes and longitudes
+        (radians, float64) and the number of centres that moved.  Idempotent.
+    """
+    theta = np.asarray(theta, dtype=np.float64)
+    phi = np.asarray(phi, dtype=np.float64)
+    theta_s, phi_s = hp.pix2ang(nside, hp.ang2pix(nside, theta, phi))
+    theta_s = np.asarray(theta_s, dtype=np.float64).reshape(theta.shape)
+    phi_s = np.asarray(phi_s, dtype=np.float64).reshape(phi.shape)
+    if theta.size == 0:
+        return theta_s, phi_s, 0
+    v0 = np.asarray(hp.ang2vec(theta, phi)).reshape(-1, 3)
+    v1 = np.asarray(hp.ang2vec(theta_s, phi_s)).reshape(-1, 3)
+    n_moved = int(np.count_nonzero(np.any(np.abs(v1 - v0) > 1e-12, axis=1)))
+    return theta_s, phi_s, n_moved
+
+
 def _aperture_filter_weights(
     aperture_filter: Optional[Callable[..., np.ndarray]],
     theta: np.ndarray,

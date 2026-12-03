@@ -42,7 +42,12 @@ from .treecode import (
     level_groups,
     validate_resolution_factor,
 )
-from .utils import live_object_serial, pixel2RaDec, select_patch_centers
+from .utils import (
+    live_object_serial,
+    pixel2RaDec,
+    select_patch_centers,
+    snap_to_pixel_centres,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -328,8 +333,10 @@ class Integrated3PCF:
         bincenters: Centers of angular bins in arcminutes
         patch_size: Size of each patch in arcminutes
         theta_Q: Size of compensated filter in arcminutes
-        phi_center: Right ascension centers of patches in radians
-        theta_center: Declination centers of patches in radians
+        phi_center: Right ascension centers of patches in radians, snapped to
+            the centre of the ``nside`` pixel that contains them
+        theta_center: Declination centers of patches in radians, snapped to
+            the centre of the ``nside`` pixel that contains them
         n_patches: Number of patches
         fastmath: Whether to use fastmath in JIT compiled functions
         map_inds: Indices of valid pixels in the mask
@@ -390,8 +397,11 @@ class Integrated3PCF:
 
         Args:
             nside: HEALPix resolution parameter
-            phi_center: Right ascension centers of patches in radians
-            theta_center: Declination centers of patches in radians
+            phi_center: Right ascension centers of patches in radians.  Each
+                centre is moved to the centre of the ``nside`` pixel that
+                contains it (see :func:`pixpoint.utils.snap_to_pixel_centres`).
+            theta_center: Declination centers of patches in radians (snapped
+                with ``phi_center``)
             nbins: Number of angular bins
             theta_min: Minimum angular separation in arcminutes
             theta_max: Maximum angular separation in arcminutes
@@ -523,9 +533,21 @@ class Integrated3PCF:
         )
         self.patch_size = patch_size
         self.theta_Q = theta_Q
-        self.phi_center = phi_center
-        self.theta_center = theta_center
-        self.n_patches = len(phi_center)
+        # Q and the tangential angles of the aperture statistics are evaluated
+        # about the centre of the pixel that contains the patch centre
+        # (hp.ang2pix), the aperture and pair discs around the patch centre
+        # itself: snap the centres to pixel centres so both coincide.
+        self.theta_center, self.phi_center, n_moved = snap_to_pixel_centres(
+            nside, theta_center, phi_center
+        )
+        if n_moved:
+            logger.debug(
+                "Moved %d of %d patch centres to the centre of their Nside-%d pixel.",
+                n_moved,
+                self.theta_center.size,
+                nside,
+            )
+        self.n_patches = len(self.phi_center)
         self.fastmath = fastmath
         self._compute_pairs_kernel = _get_pairs_numba_kernel(fastmath)
         # Truncation radius of the aperture geometry, in arcminutes.  Q

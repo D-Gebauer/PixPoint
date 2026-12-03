@@ -37,7 +37,11 @@ corr = Integrated3PCF.from_mask(
 ```
 
 or with explicit centres `Integrated3PCF(nside, phi_center, theta_center, ...)`
-(radians, healpy's $(\theta, \phi)$ reversed). The candidate grid controls how
+(radians, healpy's $(\theta, \phi)$ reversed). Each centre is moved to the
+centre of the `nside` pixel that contains it, so that the aperture filter and
+the discs share one centre (`phi_center` and `theta_center` hold the moved
+centres); with `aperture_nside` the aperture disc and filter are about the
+centre of the coarse pixel that contains it. The candidate grid controls how
 densely the patches overlap; `f_mask` and `f_mask_filter` how much masking a
 patch tolerates in its 2PCF disc and in its aperture disc.
 {func}`~pixpoint.select_patch_centers` does the selection on its own if you

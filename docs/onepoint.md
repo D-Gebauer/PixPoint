@@ -25,10 +25,8 @@ For every scale $\theta$ the aperture centres are the pixels of a HEALPix grid
 whose pixel is about $\theta/2$ (`centre_nside`), restricted to centres whose
 aperture disc is at least `min_coverage` unmasked. The coverage is computed
 from the mask alone, so the set of apertures does not depend on the weights or
-on the window options, and `op.centres("g", i)` lists it. As in
-{class}`~pixpoint.Integrated3PCF`, each aperture is measured about the centre
-of the `nside` pixel that contains its grid centre (the coverage is computed
-about the grid centre itself).
+on the window options, and `op.centres("g", i)` lists it. Each aperture is
+measured about its grid centre, the point the coverage is computed about.
 
 ## Measuring
 

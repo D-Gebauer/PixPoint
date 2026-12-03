@@ -1,5 +1,82 @@
 # Changelog
 
+## 8.2.1 (2026-12-03)
+
+**Fix: patch centres are used exactly as given.** The patch disc, the aperture
+disc, the aperture filter and the tangential direction of `Integrated3PCF` now
+all refer to the patch centre itself, at full resolution and on a coarse
+aperture level. This replaces the snapping of 8.2.0 (the constructor no longer
+moves the centres; `pixpoint.utils.snap_to_pixel_centres` stays as a helper)
+and fixes four things:
+
+- **Coarse aperture level off centre.** With `aperture_nside` the aperture
+  disc and filter sat on the centre of the coarse pixel that contains the patch
+  centre, the pair disc on the patch centre. Centres from a HEALPix grid coarser
+  than `aperture_nside` (`select_patch_centers`, `from_mask`) are vertices of
+  the aperture level, so the offset was always close to its maximum, half a
+  coarse pixel diagonal. On a DES-like Nside-1024 shear map this biased
+  $\zeta_+$ by $-4\,\%$ ($\theta_Q = 30'$, `aperture_nside=512`) to $-19\,\%$
+  (`aperture_nside=256`) against full-resolution apertures. The cells of the
+  degraded map are now taken in the disc about the patch centre, with filter,
+  tangential direction and the moment expansion about that centre: the same
+  measurement is within $0.01\,\%$ and $0.15\,\%$ of full resolution
+  ($1.5\,\%$ with `aperture_nside=128`, a pixel as large as $\theta_Q$). The
+  coarse level is again exactly the full-resolution statistic of the degraded
+  map at the same centres.
+- **Scalar aperture without its central pixel.** $M_{\rm g}$ with a filter U
+  (`m_g(..., aperture_filter=U)`, `OnePoint` `k` statistics with a filter) was
+  summed over the shear aperture's pixels, which left out the pixel at the
+  centre, where U has its maximum: the aperture missed $A_{\rm pix}\,U(0)\,
+  f_c$. On a DES-like Nside-1024 map the aperture mass of the convergence was
+  $1.0\,\%$ below that of the shear at $\theta_Q = 30'$ ($0.1\,\%$ at $70'$;
+  now $0.01\,\%$ and $0.05\,\%$), and on a Gaussian test map $3\,\%$ and
+  $11\,\%$ low for pixels of $0.23$ and $0.46\,\theta_Q$.
+  A pixel (or coarse cell) centred on the patch centre now stays in the
+  aperture disc: it carries $U(0)$ for a scalar filter (nothing if the filter
+  diverges there) and, having no tangential direction, nothing for the shear.
+  It counts in the aperture's area and weight sum, so $M_{\rm ap}$ at such a
+  centre changes at rounding level for uniform weights and by a relative
+  $(w_c - \bar w)/(N \bar w)$ otherwise ($N$ pixels in the disc).
+- **Centre selection and coverage about another point.** `select_patch_centers`
+  / `from_mask` and the coverage cut of `OnePoint` are computed about the grid
+  centre; the measurement is now made about the same point.
+- **Symmetric centre sets.** Moving a vertex centre to one of its four pixels
+  cannot follow the symmetries of the HEALPix grid. With exact centres the map
+  rotated by a grid symmetry, measured at centres $c$, equals the map measured
+  at the rotated centres, for the pair statistics and the apertures, at full
+  resolution and with `aperture_nside`.
+
+Results change for every centre that is not an `nside` pixel centre (against
+8.1.0: the filter moves onto the centre; against 8.2.0: the patch moves back to
+the requested centre), for every coarse aperture level, and for the scalar
+filter aperture at pixel centres. At `nside` pixel centres the pair statistics
+are unchanged, and so is $M_{\rm ap}$ with full-resolution apertures up to the
+weight sum above.
+
+On a coarse aperture level the moment expansion (`cell_moments`) is in polar
+coordinates about the patch centre, which can now lie inside a cell. It is
+regular there for a filter that is smooth at the centre ($Q \propto \theta^2$,
+$U' \propto \theta$: all shipped filters). A cell centred on the patch centre
+gets no correction for the shear and the isotropic second-order term for a
+scalar filter; for a filter that is not smooth at the centre the cells within
+one cell size of it keep their plain term. Finite-difference derivatives of a
+custom filter are taken with $|\theta - h|$ below the step.
+
+**Pair files.** A pair file stores its aperture geometry. Files of PixPoint
+≤ 8.2.0 keep theirs when loaded, and a scalar filter is evaluated about the
+same pixel centre, so results from them do not change; a `UserWarning` says so
+when that pixel centre is not the patch centre. `find_aperture_pairs()`
+rebuilds the apertures about the patch centres. New files carry the attribute
+`aperture_centre = "exact"`; the format version is unchanged.
+
+Tests: `tests/test_patch_centres.py` (replaces `tests/test_centre_snapping.py`):
+apertures against sums from vector geometry at vertex, arbitrary and pixel
+centres, the rotation symmetry, the coarse level against the degraded map,
+legacy pair files; `tests/test_cell_moments.py`: the exact child sums are taken
+about the patch centre, with a cell at and next to the centre and a filter
+that is singular there; the references of `tests/test_end_to_end.py` and
+`tests/test_onepoint.py` are about the patch centre.
+
 ## 8.2.0 (2026-12-03)
 
 **Fix: `Integrated3PCF` puts every patch centre on a pixel centre.** The

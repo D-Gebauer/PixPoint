@@ -72,7 +72,10 @@ independent window: it rescales the aperture mass almost uniformly across
 scales (measured at the 0.05 σ level on the i3PCF when going from `nside=512`
 to 128), where the treecode hits the small separations hardest. The same
 moment-carrying cells correct the tangential phase and the filter's variation
-across a coarse cell. The two knobs are not interchangeable and both belong in
+across a coarse cell. The cells are those of the degraded map whose centre lies
+in the aperture disc; disc, filter and tangential direction stay about the
+patch centre, which is in general not a cell centre (the centres of a coarser
+HEALPix grid are vertices of the aperture level). The two knobs are not interchangeable and both belong in
 the provenance of a data vector.
 
 ## When to use it

@@ -44,14 +44,12 @@ def snap_to_pixel_centres(
 ) -> Tuple[np.ndarray, np.ndarray, int]:
     """Move patch centres to the centre of the ``nside`` pixel that contains them.
 
-    The aperture filter and the tangential angles of the aperture statistics
-    are evaluated about the centre of the pixel that contains the patch
-    centre (``hp.ang2pix``), while the aperture and pair discs are drawn
-    around the patch centre itself.  On a pixel centre the two coincide.
-    Elsewhere the filter sits off the disc centre by up to half a pixel
-    diagonal; the centres of a coarser HEALPix grid are vertices of four
-    ``nside`` pixels, where ``ang2pix`` breaks a tie in a direction that does
-    not respect the symmetries of the grid.
+    A helper for callers that want their centres on pixel centres.
+    ``Integrated3PCF`` does not need it (8.2.0 applied it to every centre;
+    since 8.2.1 a centre is used exactly as given).  The centres of a coarser
+    HEALPix grid are vertices of four ``nside`` pixels, where ``hp.ang2pix``
+    breaks a tie in a direction that does not respect the symmetries of the
+    grid: a symmetric set of centres is not symmetric after the move.
 
     Returns:
         ``(theta, phi, n_moved)``: the snapped colatitudes and longitudes

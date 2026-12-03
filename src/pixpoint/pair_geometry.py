@@ -45,6 +45,49 @@ from .treecode import (
 )
 from .utils import live_object_serial, pixel2RaDec
 
+# A pixel (or coarse cell) whose centre lies within this angle (radians) of an
+# aperture centre is *at* the centre: the tangential direction is not defined
+# there.  0.2 arcsec: far below any pixel size, above the rounding of a centre
+# held in float32 (3e-7 rad).
+COINCIDENT = 1e-6
+# Separation at which the limit theta -> 0 of a polar expansion is written.
+_LIMIT = 1e-12
+
+
+def _at_centre(ra: np.ndarray, dec: np.ndarray, ra_c: Any, dec_c: Any) -> np.ndarray:
+    """Pixels within :data:`COINCIDENT` of the centre (haversine: the law of
+    cosines resolves no separation below ~1e-8 rad)."""
+    hav = (
+        np.sin(0.5 * (dec - dec_c)) ** 2
+        + np.cos(dec) * np.cos(dec_c) * np.sin(0.5 * (ra - ra_c)) ** 2
+    )
+    return np.asarray(hav < (0.5 * COINCIDENT) ** 2)
+
+
+def _smooth_at_centre(
+    aperture_filter: Callable[..., Any], theta_Q: float, scalar: bool
+) -> bool:
+    """Whether the filter's kernel is twice differentiable at the aperture
+    centre: ``U' ~ theta`` for a scalar filter, ``Q ~ theta^2`` for a shear
+    filter (``Q(theta) e^{-2 i phi}`` is singular at the centre otherwise).
+    Decided from the scaling between ``1e-3 theta_Q`` and twice that."""
+    eps = 1e-3 * np.radians(theta_Q / 60)
+    t = np.array([eps, 2 * eps])
+    with np.errstate(all="ignore"):
+        if scalar:
+            f = np.abs(filter_derivatives(aperture_filter, t, theta_Q)[0])
+            bound = 0.6
+        else:
+            try:
+                v = aperture_filter(t, theta_Q)
+            except TypeError:
+                v = aperture_filter(t)
+            f = np.abs(np.asarray(v, dtype=np.float64))
+            bound = 0.3
+    if not np.all(np.isfinite(f)):
+        return False
+    return bool(f[0] <= bound * f[1])
+
 
 class KApertureGeometry(NamedTuple):
     """CSR geometry of the scalar aperture ``M_g`` in *row space*:
@@ -82,6 +125,23 @@ class PairGeometry:
         if aperture_filter is Q_crittenden:
             return "Q_crittenden"
         return ("filter", live_object_serial(aperture_filter))
+
+    @staticmethod
+    def aperture_centres(
+        owner: "Integrated3PCF", nside_level: int, n_patches: int
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """``(ra, dec)`` of the points the aperture filters are evaluated
+        about: the patch centres.  Aperture geometry loaded from a pair file
+        of PixPoint <= 8.2.0 was built about the centre of the pixel (at the
+        aperture level) that contains the patch centre, and keeps it."""
+        theta_c = np.asarray(owner.theta_center[:n_patches], dtype=np.float64)
+        phi_c = np.asarray(owner.phi_center[:n_patches], dtype=np.float64)
+        if getattr(owner, "_legacy_aperture_centre", False):
+            ra_c, dec_c = pixel2RaDec(
+                hp.ang2pix(nside_level, theta_c, phi_c), nside_level
+            )
+            return np.asarray(ra_c, np.float64), np.asarray(dec_c, np.float64)
+        return phi_c, np.pi / 2.0 - theta_c
 
     @staticmethod
     def evaluate_aperture_filter(
@@ -127,9 +187,9 @@ class PairGeometry:
         the patch mean of the map degraded to that level (cells whose centre
         lies in the disc), like every aperture statistic.
 
-        A filter U: the shear aperture discs (radius 5 θ_Q, centre pixel
-        excluded, coarse at ``aperture_nside``) with U evaluated on them and
-        the filter normalisation ``A · Σ w f U / Σ w`` of ``M_a``.
+        A filter U: the shear aperture discs (radius 5 θ_Q, coarse at
+        ``aperture_nside``) with U evaluated on them about the patch centre
+        and the filter normalisation ``A · Σ w f U / Σ w`` of ``M_a``.
         """
         if aperture_filter is None:
             return PairGeometry._patch_mean_geometry(owner)
@@ -170,16 +230,10 @@ class PairGeometry:
                 disc = hp.query_disc(owner.nside, vec=vec, radius=radius)
                 discs.append(disc[owner.map_mask[disc]])
                 continue
-            # coarse aperture level: observed cells -> virtual ids npix + cell,
-            # the disc about the centre of the coarse pixel of the patch centre
+            # coarse aperture level: observed cells -> virtual ids npix + cell
             assert owner.aperture_nside is not None
             cell_pix = ap_cells[0]
-            nside_ap = int(owner.aperture_nside)
-            vec = hp.pix2vec(
-                nside_ap,
-                hp.ang2pix(nside_ap, owner.theta_center[i], owner.phi_center[i]),
-            )
-            disc = hp.query_disc(nside_ap, vec=vec, radius=radius)
+            disc = hp.query_disc(int(owner.aperture_nside), vec=vec, radius=radius)
             pos = np.minimum(np.searchsorted(cell_pix, disc), max(cell_pix.size - 1, 0))
             observed = (
                 cell_pix[pos] == disc if cell_pix.size else np.zeros(disc.size, bool)
@@ -235,7 +289,9 @@ class PairGeometry:
 
     @staticmethod
     def aperture_moment_geometry(
-        owner: "Integrated3PCF", aperture_filter: Callable[..., Any]
+        owner: "Integrated3PCF",
+        aperture_filter: Callable[..., Any],
+        scalar: bool = False,
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Per disc cell of a coarse aperture level: the position angle
         ``psi`` of the centre seen from the cell (east -> north, the pair
@@ -243,7 +299,20 @@ class PairGeometry:
         theta`` and the filter's first and second derivative at ``theta``
         (``correlation_helpers.filter_derivatives``) -- what the moment
         kernels need on top of the plain geometry.  Rotation precision,
-        aligned with ``Q_inds_flat``; cached per geometry and filter."""
+        aligned with ``Q_inds_flat``; cached per geometry and filter.
+
+        ``scalar``: the filter is a scalar filter U (``False``: a shear
+        filter Q).  The expansion is in polar coordinates about the patch
+        centre, which a cell may contain:
+
+        * a cell *at* the centre (:data:`COINCIDENT`) has no direction.  A
+          shear cell gets no correction (its plain term is zero); a scalar
+          cell gets the isotropic second-order term ``U''(0) (xx + yy) / 2``,
+          written as the limit ``theta -> 0`` of the polar terms;
+        * a filter that is not smooth at the centre (``Q(0) != 0``, a cusp
+          of U) has no expansion there: cells closer to the centre than one
+          cell size keep their plain term only.
+        """
         assert owner.aperture_nside is not None
         if owner.Q_inds_flat is None:
             if owner.Q_inds:
@@ -254,7 +323,7 @@ class PairGeometry:
         if owner.Q_inds_flat is None:  # no patches
             empty = np.zeros(0, dtype=rot)
             return empty, empty, empty, empty
-        key = PairGeometry.aperture_filter_key(aperture_filter)
+        key = (PairGeometry.aperture_filter_key(aperture_filter), bool(scalar))
         ctx = owner.compute_context
         cache = ctx.__dict__.setdefault("aperture_moment_cache", {})
         hit = cache.get(key)
@@ -269,20 +338,38 @@ class PairGeometry:
         counts = np.diff(offsets)
         pix = ap_cells[0][q_inds - hp.nside2npix(owner.nside)]
         geom = cell_frames(*pixel2RaDec(pix, nside_q))
-        theta_c = np.asarray(owner.theta_center[:n_patches], dtype=np.float64)
-        phi_c = np.asarray(owner.phi_center[:n_patches], dtype=np.float64)
-        centre_pix = hp.ang2pix(nside_q, theta_c, phi_c)
-        ra_c, dec_c = pixel2RaDec(centre_pix, nside_q)
+        ra_c, dec_c = PairGeometry.aperture_centres(owner, nside_q, n_patches)
         xc = np.repeat(unit_vectors(ra_c, dec_c), counts, axis=0)
-        psi = np.arctan2(
-            np.einsum("ij,ij->i", geom[:, 6:9], xc),
-            np.einsum("ij,ij->i", geom[:, 3:6], xc),
+        east = np.einsum("ij,ij->i", geom[:, 3:6], xc)
+        north = np.einsum("ij,ij->i", geom[:, 6:9], xc)
+        psi = np.arctan2(north, east)
+        # sin(theta) = |tangential part of the centre|: exact at small theta,
+        # where a cell may now lie (arccos resolves nothing below ~1e-8 rad)
+        theta = np.arctan2(
+            np.hypot(east, north), np.einsum("ij,ij->i", geom[:, 0:3], xc)
         )
-        cos_t = np.clip(np.einsum("ij,ij->i", geom[:, 0:3], xc), -1.0, 1.0)
-        theta = np.arccos(cos_t)
-        with np.errstate(divide="ignore"):
-            inv_theta = np.where(theta > 0, 1.0 / np.where(theta > 0, theta, 1.0), 0.0)
-        dval, ddval = filter_derivatives(aperture_filter, theta, owner.theta_Q)
+        at_centre = theta < COINCIDENT
+        safe = np.where(at_centre, 1.0, theta)
+        inv_theta = np.where(at_centre, 0.0, 1.0 / safe)
+        dval, ddval = filter_derivatives(aperture_filter, safe, owner.theta_Q)
+        dval = np.where(at_centre, 0.0, dval)
+        ddval = np.where(at_centre, 0.0, ddval)
+        psi = np.where(at_centre, 0.0, psi)
+        smooth = _smooth_at_centre(aperture_filter, owner.theta_Q, scalar)
+        if not smooth:
+            near = theta < hp.nside2resol(nside_q)
+            inv_theta = np.where(near, 0.0, inv_theta)
+            dval = np.where(near, 0.0, dval)
+            ddval = np.where(near, 0.0, ddval)
+        elif scalar and np.any(at_centre):
+            # the limit theta -> 0 of  U'' Qqq / 2 + (U' / theta) Qpp / 2  is
+            # U''(0) (Qqq + Qpp) / 2: written with U' = U''(0) theta at theta =
+            # _LIMIT, where the first-order term U' Dq has vanished
+            hess = filter_derivatives(aperture_filter, np.zeros(1), owner.theta_Q)[1][0]
+            if np.isfinite(hess):
+                inv_theta = np.where(at_centre, 1.0 / _LIMIT, inv_theta)
+                dval = np.where(at_centre, hess * _LIMIT, dval)
+                ddval = np.where(at_centre, hess, ddval)
         out = (
             psi.astype(rot),
             inv_theta.astype(rot),
@@ -296,8 +383,9 @@ class PairGeometry:
     def _evaluate_k_aperture_filter(
         owner: "Integrated3PCF", filter_fn: Callable[..., Any]
     ) -> np.ndarray:
-        """U(ϑ) for every aperture pixel, ϑ measured from the centre pixel
-        exactly as :meth:`get_pairs_M_a_helper` measures it for Q."""
+        """U(ϑ) for every aperture pixel, ϑ measured from the patch centre
+        exactly as :meth:`get_pairs_M_a_helper` measures it for Q.  A pixel
+        at the centre carries U(0) (zero if the filter is singular there)."""
         q_inds = np.asarray(owner.Q_inds_flat, dtype=np.int64)
         offsets = np.asarray(owner.Q_offsets, dtype=np.int64)
         n_patches = offsets.size - 1
@@ -311,18 +399,20 @@ class PairGeometry:
             assert owner.aperture_nside is not None
             nside_q = int(owner.aperture_nside)
             pix = ap_cells[0][q_inds - hp.nside2npix(owner.nside)]
-        theta_c = np.asarray(owner.theta_center[:n_patches], dtype=np.float64)
-        phi_c = np.asarray(owner.phi_center[:n_patches], dtype=np.float64)
-        centre_pix = hp.ang2pix(nside_q, theta_c, phi_c)
-        ra_c, dec_c = pixel2RaDec(centre_pix, nside_q)
+        ra_c, dec_c = PairGeometry.aperture_centres(owner, nside_q, n_patches)
         ra_c = np.repeat(np.asarray(ra_c), counts)
         dec_c = np.repeat(np.asarray(dec_c), counts)
         ra, dec = pixel2RaDec(pix, nside_q)
         cos_vartheta = np.cos(ra - ra_c) * np.cos(dec_c) * np.cos(dec) + np.sin(
             dec_c
         ) * np.sin(dec)
-        vartheta = np.arccos(np.clip(cos_vartheta, -1.0, 1.0))
-        return PairGeometry.evaluate_aperture_filter(owner, filter_fn, vartheta)
+        at_centre = _at_centre(ra, dec, ra_c, dec_c)
+        vartheta = np.where(at_centre, 0.0, np.arccos(np.clip(cos_vartheta, -1.0, 1.0)))
+        with np.errstate(all="ignore"):
+            values = PairGeometry.evaluate_aperture_filter(owner, filter_fn, vartheta)
+        return np.where(at_centre & ~np.isfinite(values), 0.0, values).astype(
+            owner.rotation_dtype, copy=False
+        )
 
     @staticmethod
     def get_pairs_helper(
@@ -685,6 +775,9 @@ class PairGeometry:
           γ_t = -γ₁·cos(2φ) - γ₂·sin(2φ)
         - Q(ϑ): the compensated aperture filter value
 
+        A pixel at the centre (:data:`COINCIDENT`) has no tangential
+        direction: its three values are zero.
+
         Returns (cos_2phi, sin_2phi, Q).
         """
         # Hoisted trig: each of these arrays was previously recomputed
@@ -699,6 +792,15 @@ class PairGeometry:
 
         # Great-circle angular distance ϑ via spherical law of cosines
         cos_vartheta = cos_delta_ra * cos_dec_c * cos_dec + sin_dec_c * sin_dec
+        at_centre = _at_centre(
+            np.asarray(pixels_RA_Q_patch),
+            np.asarray(pixels_dec_Q_patch),
+            Q_patch_center_RA,
+            Q_patch_center_dec,
+        )
+        # a pixel at the centre: any regular value for the arithmetic below
+        # (its results are set to zero at the end)
+        cos_vartheta = np.where(at_centre, 0.0, cos_vartheta)
         vartheta = np.arccos(cos_vartheta)
         sin_vartheta = np.sqrt(1 - cos_vartheta**2)
         # Position angle φ of the great circle to the centre, at the pixel
@@ -717,6 +819,10 @@ class PairGeometry:
         filter_fn = PairGeometry.resolve_aperture_filter(aperture_filter)
         Q = PairGeometry.evaluate_aperture_filter(owner, filter_fn, vartheta)
 
+        if np.any(at_centre):
+            cos_2phi = np.where(at_centre, 0.0, cos_2phi)
+            sin_2phi = np.where(at_centre, 0.0, sin_2phi)
+            Q = np.where(at_centre, 0.0, Q).astype(Q.dtype, copy=False)
         return cos_2phi, sin_2phi, Q
 
     @staticmethod
@@ -734,14 +840,16 @@ class PairGeometry:
             return PairGeometry._get_pairs_M_a_coarse(
                 owner, i, vec, ap_cells[0], aperture_filter
             )
-        pix_center = hp.ang2pix(owner.nside, owner.theta_center[i], owner.phi_center[i])
         patch_inds = hp.query_disc(
             owner.nside, vec=vec, radius=np.radians(owner.radius_filter / 60)
         )
         qpix_inds = patch_inds[owner.map_mask[patch_inds]]
-        qpix_inds = qpix_inds[qpix_inds != pix_center]
 
-        ra_center, dec_center = pixel2RaDec([pix_center], owner.nside)
+        # filter and tangential direction about the patch centre itself, the
+        # centre of the disc (a pixel at the centre stays in the disc: zero
+        # for the shear, U(0) for a scalar filter)
+        ra_center = np.float64(owner.phi_center[i])
+        dec_center = np.pi / 2.0 - np.float64(owner.theta_center[i])
         q_ra, q_dec = pixel2RaDec(qpix_inds, owner.nside)
         q_cos, q_sin, q_val = PairGeometry.get_pairs_patch_M_a(
             owner,
@@ -773,15 +881,11 @@ class PairGeometry:
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
         assert owner.aperture_nside is not None  # coarse aperture only
         nside_ap = int(owner.aperture_nside)
-        pix_center = hp.ang2pix(nside_ap, owner.theta_center[i], owner.phi_center[i])
-        # the disc about the centre of the coarse pixel, where the filter is
-        # evaluated (the patch centre is a fine pixel centre, which is not a
-        # coarse one)
-        vec = np.asarray(hp.pix2vec(nside_ap, pix_center), dtype=np.float64)
+        # the cells of the degraded map whose centre lies in the disc about
+        # the patch centre; filter and tangential direction about that centre
         disc = hp.query_disc(
             nside_ap, vec=vec, radius=np.radians(owner.radius_filter / 60)
         )
-        disc = disc[disc != pix_center]
         pos = np.searchsorted(cell_pix, disc)
         pos = np.minimum(pos, max(cell_pix.size - 1, 0))
         observed = (
@@ -790,7 +894,8 @@ class PairGeometry:
         qpix = disc[observed]
         cell_index = pos[observed]
 
-        ra_center, dec_center = pixel2RaDec([pix_center], nside_ap)
+        ra_center = np.float64(owner.phi_center[i])
+        dec_center = np.pi / 2.0 - np.float64(owner.theta_center[i])
         q_ra, q_dec = pixel2RaDec(qpix, nside_ap)
         q_cos, q_sin, q_val = PairGeometry.get_pairs_patch_M_a(
             owner, q_ra, q_dec, ra_center, dec_center, aperture_filter=aperture_filter
@@ -812,6 +917,7 @@ class PairGeometry:
         k_aperture_filter: Optional[Callable[..., Any]] = None,
     ) -> None:
         filter_fn = PairGeometry.resolve_aperture_filter(aperture_filter)
+        owner._legacy_aperture_centre = False
         owner.Q_cos, owner.Q_sin, owner.Q_val, owner.Q_inds, owner.Q_patch_area = (
             [],
             [],

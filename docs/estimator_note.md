@@ -12,8 +12,9 @@ pages and in `tests/threepoint_reference.py`). Companion measurements:
 Notation: pixels of a HEALPix map at resolution $N_{\rm side}$ are indexed by
 $p$, with weights $w_p$ (e.g. the summed shear weight or galaxy count of the
 pixel) and a binary footprint mask. Patches are discs of radius $R$ centred on
-$\hat{n}_c$, $c = 1 \dots N_{\rm patch}$, each the centre of a pixel (a requested
-centre is moved to the centre of the pixel that contains it).
+$\hat{n}_c$, $c = 1 \dots N_{\rm patch}$, any points on the sphere (not
+necessarily pixel centres): the discs, the filters and the tangential direction
+below all refer to $\hat n_c$ itself.
 
 ## 1. Patch-level quantities
 
@@ -24,7 +25,11 @@ solid angle of the patch,
 $$ M_{\mathrm{ap},c} = A_c \frac{\sum_{p \in D_c} w_p\, \gamma_{\mathrm t}(p; \hat n_c)\, Q(\theta_{cp})}{\sum_{p \in D_c} w_p}, \qquad M_{\mathrm{g},c} = A_c \frac{\sum_{p \in D_c} w_p\, \delta_p\, Q(\theta_{cp})}{\sum_{p \in D_c} w_p}, $$
 
 where $\gamma_{\rm t}(p;\hat n_c) = -\gamma_1 \cos 2\phi_{cp} + \gamma_2 \sin 2\phi_{cp}$
-is the tangential shear about the patch centre and $D_c$ is the filter disc.
+is the tangential shear about the patch centre and $D_c$ is the filter disc
+(the unmasked pixels whose centre lies within $5\theta_Q$ of $\hat n_c$). A
+pixel at $\hat n_c$ has no tangential direction and contributes nothing to
+$M_{\rm ap}$; it is part of $D_c$ and carries the filter's central value in
+$M_{\rm g}$.
 
 **Annulus 2-point functions.** For an angular bin $b$ with edges
 $[\theta_b, \theta_{b+1})$, summing over ordered pairs $(p, q)$ of pixels that
@@ -151,11 +156,18 @@ first-order term, `"quad"` (the default) both; `None` is the plain cell of §3.
 The per-pair residual against the exact child sum scales as $4\delta\phi$,
 $8\delta\phi^2$ and $(4\delta\phi)^3/6$ for the three choices (the dipole alone
 removes the scatter but flips the sign of the mean bias, which only the
-quadrupole removes). With `aperture_nside` the aperture sums of §1 expand the
-same way about the coarse pixel centre, with the tangential phase and the
-filter's derivatives $Q'$, $Q''$ at the cell (the patch-mean $M_{\rm g}$ has a
-constant filter and needs nothing); full-resolution apertures have
-$D = Q = 0$. The moments remove the *phase* window of the coarse cells; the
+quadrupole removes). With `aperture_nside` the aperture sums of §1 run over
+the cells of the degraded map whose centre lies in the disc about $\hat n_c$,
+and each cell's term is expanded about the cell centre, with the tangential
+phase about $\hat n_c$ and the filter's derivatives $Q'$, $Q''$ at the cell
+(the patch-mean $M_{\rm g}$ has a constant filter and needs nothing);
+full-resolution apertures have $D = Q = 0$. The expansion is in polar
+coordinates about $\hat n_c$, which may lie inside a cell: it is regular there
+for a filter that is smooth at the centre ($Q \propto \theta^2$, $U' \propto
+\theta$), which the shipped filters are. A cell centred on $\hat n_c$ adds
+nothing to $M_{\rm ap}$ and its isotropic second-order term $U''(0)\,(Q_{xx} +
+Q_{yy})/2$ to $M_{\rm g}$; for a filter that is not smooth at the centre the
+cells within one cell size of $\hat n_c$ keep their plain term. The moments remove the *phase* window of the coarse cells; the
 *binning* window (pairs whose fine separation falls in a neighbouring bin)
 remains, see §4. `pixpoint.moments` holds the derivation and a NumPy
 reference.

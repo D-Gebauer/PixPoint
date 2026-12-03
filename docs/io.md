@@ -97,3 +97,11 @@ the same mask, resolution, bins, `resolution_factor`, `cell_moments`,
 `aperture_nside`, patch set or aperture centres. All of it is in
 `estimator.level_table` / `estimator.provenance` and in the files the writers
 produce; store it with everything you measure.
+
+A pair file stores the aperture geometry it was built with. Files written by
+PixPoint ≤ 8.2.0 have their aperture filter about the centre of the pixel (at
+the aperture level) that contains each patch centre and leave that pixel out
+of the disc; loading one keeps that geometry (with a warning when the pixel
+centre is not the patch centre), and `find_aperture_pairs()` rebuilds the
+apertures about the patch centres. Files written since 8.2.1 carry the
+attribute `aperture_centre = "exact"`.

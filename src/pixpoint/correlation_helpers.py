@@ -276,8 +276,10 @@ def filter_derivatives(
             v = aperture_filter(t)
         return np.asarray(v, dtype=np.float64)
 
+    # |theta - h|: a radial filter is even across the centre, and a cell may
+    # lie closer to it than h
     h = 1e-3 * np.radians(theta_Q / 60)
-    fp, fm, f0 = f(theta + h), f(theta - h), f(theta)
+    fp, fm, f0 = f(theta + h), f(np.abs(theta - h)), f(theta)
     return (fp - fm) / (2 * h), (fp - 2 * f0 + fm) / (h * h)
 
 

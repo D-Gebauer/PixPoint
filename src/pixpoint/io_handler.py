@@ -5,6 +5,7 @@ import h5py
 import healpy as hp
 import numpy as np
 
+from .pair_geometry import COINCIDENT
 from .treecode import TreecodeGeometry, assign_levels
 
 if TYPE_CHECKING:
@@ -125,6 +126,12 @@ class PairIOHandler:
             if moments:
                 fp.attrs["cell_moments"] = str(owner.cell_moments)
             fp.attrs["aperture_nside"] = int(owner.aperture_nside or owner.nside)
+            # 8.2.1: the aperture filter is evaluated about the patch centre
+            # ("pixel": about the centre of the pixel that contains it, the
+            # geometry of every file without this attribute).
+            fp.attrs["aperture_centre"] = (
+                "pixel" if getattr(owner, "_legacy_aperture_centre", False) else "exact"
+            )
             fp.create_dataset(
                 "level_nside", data=np.asarray(owner.level_nside, dtype=np.int64)
             )
@@ -341,10 +348,42 @@ class PairIOHandler:
             owner.map_mask[owner.map_inds] = True
             owner.phi_center = fp["phi_center"][start_ind:stop_ind]
             owner.theta_center = fp["theta_center"][start_ind:stop_ind]
+            aperture_centre = fp.attrs.get("aperture_centre", "pixel")
+            if isinstance(aperture_centre, bytes):
+                aperture_centre = aperture_centre.decode()
+            owner._legacy_aperture_centre = str(aperture_centre) != "exact"
 
             PairIOHandler._load_resolution(owner, fp, filepath)
             PairIOHandler._load_pairs_v2(owner, fp, start_ind, stop_ind)
+        PairIOHandler._warn_legacy_aperture_centre(owner, filepath)
         owner.prepare(release_host_pairs=release_host_pairs)
+
+    @staticmethod
+    def _warn_legacy_aperture_centre(owner: "Integrated3PCF", filepath: str) -> None:
+        """Apertures of PixPoint <= 8.2.0 are centred on the pixel (at the
+        aperture level) that contains the patch centre: say so when that is
+        not the patch centre itself."""
+        if not owner._legacy_aperture_centre or not owner.n_patches:
+            return
+        nside_ap = int(owner.aperture_nside or owner.nside)
+        theta = np.asarray(owner.theta_center, dtype=np.float64)
+        phi = np.asarray(owner.phi_center, dtype=np.float64)
+        vec = np.asarray(hp.ang2vec(theta, phi)).reshape(-1, 3)
+        pix = np.asarray(
+            hp.pix2vec(nside_ap, hp.ang2pix(nside_ap, theta, phi))
+        ).reshape(3, -1)
+        offset = float(np.max(np.linalg.norm(vec - pix.T, axis=1)))
+        if offset <= COINCIDENT:
+            return
+        warnings.warn(
+            f"{filepath} was written by PixPoint <= 8.2.0: its aperture filter "
+            f"is centred on the Nside-{nside_ap} pixel that contains each patch "
+            f"centre, up to {np.degrees(offset) * 60:.2f} arcmin from the centre. "
+            "The measurement keeps that geometry; find_aperture_pairs() rebuilds "
+            "the apertures about the patch centres.",
+            UserWarning,
+            stacklevel=3,
+        )
 
     @staticmethod
     def _load_resolution(

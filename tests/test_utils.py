@@ -147,12 +147,8 @@ class TestSelectPatchCenters(unittest.TestCase):
             device="cpu",
         )
         self.assertEqual(corr.n_patches, phi_c.size)
-        # the selected centres, moved to the centres of their NSIDE_MASK pixels
-        theta_s, phi_s = hp.pix2ang(
-            self.NSIDE_MASK, hp.ang2pix(self.NSIDE_MASK, theta_c, phi_c)
-        )
-        np.testing.assert_allclose(corr.phi_center, phi_s)
-        np.testing.assert_allclose(corr.theta_center, theta_s)
+        np.testing.assert_allclose(corr.phi_center, phi_c)
+        np.testing.assert_allclose(corr.theta_center, theta_c)
         np.testing.assert_array_equal(corr.map_inds, np.flatnonzero(self.mask))
 
     def test_from_mask_regrades_mask_resolution(self):

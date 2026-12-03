@@ -80,18 +80,20 @@ def cross_reference(corr, mask, shear, w):
     """A_c Σ w γ_x Q / Σ w with γ_x = γ1 sin 2φ − γ2 cos 2φ, from scratch."""
     out = np.zeros((shear.shape[0], corr.n_patches))
     for p in range(corr.n_patches):
+        # about the aperture centre; a pixel at the centre is in the disc
+        # (area, weight sum) and has no tangential direction
         vec = hp.ang2vec(corr.theta_center[p], corr.phi_center[p])
-        pc = hp.ang2pix(NSIDE, corr.theta_center[p], corr.phi_center[p])
         disc = hp.query_disc(NSIDE, vec, np.radians(corr.radius_filter / 60.0))
         disc = disc[mask[disc]]
-        disc = disc[disc != pc]
+        at = hp.rotator.angdist(vec, hp.pix2vec(NSIDE, disc)) < 1e-6
         th, ph = hp.pix2ang(NSIDE, disc)
-        thc, phc = hp.pix2ang(NSIDE, pc)
+        thc, phc = corr.theta_center[p], corr.phi_center[p]
         dec, ra = np.pi / 2 - th, ph
         decc, rac = np.pi / 2 - thc, phc
         cosv = np.cos(ra - rac) * np.cos(decc) * np.cos(dec) + np.sin(decc) * np.sin(
             dec
         )
+        cosv = np.where(at, 0.0, cosv)
         sinv = np.sqrt(1 - cosv**2)
         cphi = np.sin(ra - rac) * np.cos(decc) / sinv
         sphi = (
@@ -100,7 +102,7 @@ def cross_reference(corr, mask, shear, w):
         c2, s2 = cphi**2 - sphi**2, 2 * sphi * cphi
         Q = Q_crittenden(np.arccos(cosv), corr.theta_Q)
         A = disc.size * hp.nside2pixarea(NSIDE)
-        gx = shear[:, 0, disc] * s2 - shear[:, 1, disc] * c2
+        gx = np.where(at, 0.0, shear[:, 0, disc] * s2 - shear[:, 1, disc] * c2)
         out[:, p] = A * np.sum(w[:, disc] * gx * Q, axis=1) / np.sum(w[:, disc], axis=1)
     return out
 

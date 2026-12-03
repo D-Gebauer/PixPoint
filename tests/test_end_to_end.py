@@ -52,10 +52,6 @@ class TestEndToEnd(unittest.TestCase):
             rotation_precision="float64",
             map_precision="float64",
         )
-        # the constructor moves the centres to pixel centres: the references
-        # below are computed about the same centres
-        self.theta_center = self.corr.theta_center
-        self.phi_center = self.corr.phi_center
 
         self.shear_maps = np.zeros((2, 2, hp.nside2npix(self.nside)))
         self.shear_maps[:, :, self.map_inds] = np.load(shear_path)
@@ -282,21 +278,16 @@ class TestEndToEnd(unittest.TestCase):
         )
 
     def _get_aperture_patch_data(self, patch_idx: int):
+        # the unmasked pixels of the disc about the patch centre; filter and
+        # tangential direction about the same point (no pixel centre here)
         vec = hp.ang2vec(self.theta_center[patch_idx], self.phi_center[patch_idx])
-        pix_center = hp.ang2pix(
-            self.nside,
-            self.theta_center[patch_idx],
-            self.phi_center[patch_idx],
-        )
         patch_inds = hp.query_disc(
             self.nside,
             vec=vec,
             radius=np.radians(5 * self.corr.theta_Q / 60),
         )
         qpix_inds = np.intersect1d(patch_inds, self.map_inds)
-        qpix_inds = qpix_inds[qpix_inds != pix_center]
 
-        center_ra, center_dec = pixel2RaDec([pix_center], self.nside)
         q_ra, q_dec = pixel2RaDec(qpix_inds, self.nside)
         q_patch_area = hp.nside2pixarea(self.nside) * qpix_inds.size
 
@@ -304,8 +295,8 @@ class TestEndToEnd(unittest.TestCase):
             qpix_inds,
             q_ra,
             q_dec,
-            float(center_ra[0]),
-            float(center_dec[0]),
+            float(self.phi_center[patch_idx]),
+            float(np.pi / 2 - self.theta_center[patch_idx]),
             q_patch_area,
         )
 
@@ -516,13 +507,8 @@ class TestEndToEnd(unittest.TestCase):
         n_full = 0
         for patch_idx in range(self.corr.n_patches):
             vec = hp.ang2vec(self.theta_center[patch_idx], self.phi_center[patch_idx])
-            pix_center = hp.ang2pix(
-                self.nside, self.theta_center[patch_idx], self.phi_center[patch_idx]
-            )
             qpix_inds, *_ = self._get_aperture_patch_data(patch_idx)
-            vartheta = hp.rotator.angdist(
-                hp.pix2vec(self.nside, pix_center), hp.pix2vec(self.nside, qpix_inds)
-            )
+            vartheta = hp.rotator.angdist(vec, hp.pix2vec(self.nside, qpix_inds))
             n_in = int(np.count_nonzero(vartheta <= theta_q))
             expected = hp.nside2pixarea(self.nside) * n_in / cap_area
             np.testing.assert_allclose(m_g[patch_idx], expected, rtol=1e-8)

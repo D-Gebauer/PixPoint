@@ -296,7 +296,8 @@ class TestCorrelationCalculations(unittest.TestCase):
         self.assertEqual(len(self.corr.Q_inds), 1)
         self.assertEqual(len(self.corr.Q_patch_area), 1)
         self.assertIsInstance(self.corr.Q_cos[0], np.ndarray)
-        self.assertEqual(self.corr.Q_inds[0].size, 5)  # 6 - 1 (center)
+        # the whole disc: a pixel at the centre stays in it (zero filter)
+        self.assertEqual(self.corr.Q_inds[0].size, 6)
 
     @patch("healpy.ang2pix")
     @patch("healpy.query_disc")

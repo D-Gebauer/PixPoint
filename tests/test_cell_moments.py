@@ -872,8 +872,9 @@ class TestApertureMoments(unittest.TestCase):
     """C6: the aperture statistics on a coarse aperture level.
 
     Reference: the exact sums over the children of every disc cell with the
-    coarse disc membership and the coarse centre pixel (the window the
-    estimator defines), so only the within-cell expansion is measured.
+    coarse disc membership (the window the estimator defines), filter and
+    tangential direction about the patch centre, so only the within-cell
+    expansion is measured.
     """
 
     AP = 64  # base 128 -> aperture level 64: p / theta_Q = 0.18 at theta_Q = 300'
@@ -909,11 +910,12 @@ class TestApertureMoments(unittest.TestCase):
         cls.exact = cls._exact_apertures(cls.corrs[None])
 
     @classmethod
-    def _exact_apertures(cls, corr):
+    def _exact_apertures(cls, corr, q_filter=None):
         """(M_a, M_g with U) per (z, patch) from the exact child sums of the
-        coarse disc cells about the coarse centre pixel."""
+        coarse disc cells about the patch centre."""
         from pixpoint import Q_crittenden
 
+        q_filter = q_filter or Q_crittenden
         rows = corr.row_pix
         cell_pix, indptr, child_rows = corr._aperture_cells()
         pix = _pixel_geom(np.arange(corr.n_active), corr)
@@ -924,8 +926,7 @@ class TestApertureMoments(unittest.TestCase):
         tq = corr.theta_Q
         for ip in range(corr.n_patches):
             q_inds = np.asarray(corr.Q_inds[ip], dtype=np.int64) - NPIX
-            pc = hp.ang2pix(cls.AP, THETA_C[ip], PHI_C[ip])
-            xc = unit_vectors(*pixel2RaDec([pc], cls.AP))[0]
+            xc = hp.ang2vec(corr.theta_center[ip], corr.phi_center[ip])
             area = corr.Q_patch_area[ip]
             for z in range(nz):
                 g = cls.shear[z, 0][rows] + 1j * cls.shear[z, 1][rows]
@@ -937,7 +938,7 @@ class TestApertureMoments(unittest.TestCase):
                     th = np.arccos(np.clip(px[kids] @ xc, -1, 1))
                     na += np.sum(
                         w[kids]
-                        * Q_crittenden(th, tq)
+                        * q_filter(th, tq)
                         * (-np.real(g[kids] * np.exp(2j * psi)))
                     )
                     nw += np.sum(w[kids])
@@ -1015,6 +1016,110 @@ class TestApertureMoments(unittest.TestCase):
         self.assertLess(err_a["dipole"], err_a[None], msg)
         self.assertLess(err_g["quad"], 1e-3, msg)
         self.assertLess(err_g["quad"], 0.1 * err_g[None], msg)
+
+    def _errors(self, theta_c, phi_c, q_filter=None):
+        """max |coarse / exact child sums - 1| of M_a and of M_g with U, per
+        order, for the given patch centres."""
+        err_a, err_g = {}, {}
+        exact = None
+        for cm in (None, "dipole", "quad"):
+            corr = Integrated3PCF(
+                NSIDE,
+                phi_c,
+                theta_c,
+                mask=self.mask,
+                aperture_nside=self.AP,
+                cell_moments=cm,
+                **self.BASE,
+            )
+            corr.find_aperture_pairs(aperture_filter=q_filter)
+            if exact is None:
+                exact = self._exact_apertures(corr, q_filter)
+            ma = corr.m_a(
+                self.shear, self.w_s, aperture_filter=q_filter, return_device=False
+            )
+            mg = corr.m_g(
+                self.dens, self.w_d, aperture_filter=U_crittenden, return_device=False
+            )
+            self.assertTrue(np.all(np.isfinite(ma)) and np.all(np.isfinite(mg)))
+            err_a[cm] = np.max(np.abs(ma - exact[0]) / np.abs(exact[0]))
+            err_g[cm] = np.max(np.abs(mg - exact[1]) / np.abs(exact[1]))
+        return err_a, err_g, corr
+
+    def test_cell_at_the_patch_centre(self):
+        """Patch centres on centres of the aperture level: the cell at the
+        centre is in the disc, without a direction.  The shear takes nothing
+        from it, a scalar filter U(0) and the isotropic second-order term."""
+        from pixpoint.pair_geometry import COINCIDENT, PairGeometry
+
+        pix = hp.ang2pix(self.AP, THETA_C, PHI_C)
+        theta_c, phi_c = hp.pix2ang(self.AP, pix)
+        err_a, err_g, corr = self._errors(theta_c, phi_c)
+        msg = f"M_a {err_a}, M_g {err_g}"
+        self.assertLess(err_a["quad"], 2e-3, msg)
+        self.assertLess(err_a["quad"], 0.1 * err_a[None], msg)
+        self.assertLess(err_g["quad"], 1e-3, msg)
+        self.assertLess(err_g["quad"], 0.1 * err_g[None], msg)
+
+        cell_pix = corr._aperture_cells()[0]
+        for ip in range(corr.n_patches):
+            cells = cell_pix[np.asarray(corr.Q_inds[ip], dtype=np.int64) - NPIX]
+            at = np.flatnonzero(cells == pix[ip])
+            self.assertEqual(at.size, 1)
+            for name in ("Q_cos", "Q_sin", "Q_val"):
+                self.assertEqual(getattr(corr, name)[ip][at[0]], 0.0, name)
+        sl = slice(int(corr.Q_offsets[0]), int(corr.Q_offsets[1]))
+        cells = cell_pix[np.asarray(corr.Q_inds_flat[sl], dtype=np.int64) - NPIX]
+        at = int(np.flatnonzero(cells == pix[0])[0])
+        psi, inv_theta, dval, ddval = (
+            a[sl][at]
+            for a in PairGeometry.aperture_moment_geometry(
+                corr, PairGeometry.resolve_aperture_filter(None)
+            )
+        )
+        self.assertEqual((inv_theta, dval, ddval), (0.0, 0.0, 0.0))
+        psi, inv_theta, dval, ddval = (
+            a[sl][at]
+            for a in PairGeometry.aperture_moment_geometry(
+                corr, U_crittenden, scalar=True
+            )
+        )
+        tq = np.radians(corr.theta_Q / 60)
+        hess = -2.0 / (2 * np.pi * tq**4)  # U''(0) of U_crittenden
+        self.assertAlmostEqual(ddval / hess, 1.0, places=12)
+        self.assertAlmostEqual(dval * inv_theta / hess, 1.0, places=12)
+        self.assertLess(abs(dval), 1e-3 * abs(hess) * COINCIDENT)
+        values = corr._k_aperture_values(U_crittenden)[sl]
+        self.assertAlmostEqual(values[at] * 2 * np.pi * tq**2, 1.0, places=12)
+
+    def test_cell_next_to_the_patch_centre(self):
+        """A patch centre a twentieth of a cell from a cell centre: the polar
+        expansion about a point inside the cell stays regular."""
+        theta_c, phi_c = hp.pix2ang(self.AP, hp.ang2pix(self.AP, THETA_C, PHI_C))
+        shift = 0.05 * hp.nside2resol(self.AP)
+        err_a, err_g, _ = self._errors(theta_c + shift, phi_c - 0.7 * shift)
+        msg = f"M_a {err_a}, M_g {err_g}"
+        self.assertLess(err_a["quad"], 2e-3, msg)
+        self.assertLess(err_a["quad"], 0.1 * err_a[None], msg)
+        self.assertLess(err_g["quad"], 1e-3, msg)
+        self.assertLess(err_g["quad"], 0.1 * err_g[None], msg)
+
+    def test_filter_singular_at_the_centre(self):
+        """Q(0) != 0: Q e^{-2 i phi} has no expansion at the centre.  Cells
+        within one cell size keep their plain term, the rest is corrected."""
+        from pixpoint import Q_crittenden
+
+        def q_offset(theta, theta_Q):
+            tq = np.radians(theta_Q / 60)
+            return Q_crittenden(theta, theta_Q) + 0.05 / tq**2 * np.exp(
+                -(np.asarray(theta) ** 2) / (2 * tq**2)
+            )
+
+        theta_c, phi_c = hp.pix2ang(self.AP, hp.ang2pix(self.AP, THETA_C, PHI_C))
+        shift = 0.05 * hp.nside2resol(self.AP)
+        for dt in (0.0, shift):
+            err_a, _err_g, _ = self._errors(theta_c + dt, phi_c, q_filter=q_offset)
+            self.assertLess(err_a["quad"], err_a[None], f"{dt}: {err_a}")
 
     def test_three_by_two_pt_matches_m_a_m_g_and_emulated_gpu(self):
         for cm in ("dipole", "quad"):
